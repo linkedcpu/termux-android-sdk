@@ -1,4 +1,4 @@
-name: 打包 SDK + NDK + CMake
+name: Repack SDK + NDK + CMake
 
 on:
   workflow_dispatch:
@@ -7,66 +7,65 @@ permissions:
   contents: write
 
 jobs:
-  打包:
+  repack:
     runs-on: ubuntu-latest
     steps:
-      - name: 拉取代码
+      - name: Checkout
         uses: actions/checkout@v4
 
       # 1. 下载三个包
-      - name: 下载所有文件
+      - name: Download all
         run: |
-          echo "正在下载 SDK..."
           curl -L --retry 3 --retry-delay 5 \
             https://github.com/HomuHomu833/android-sdk-custom/releases/download/37.0.0/android-sdk-aarch64-linux-android.tar.xz \
             -o sdk.tar.xz
-          echo "正在下载 NDK..."
           curl -L --retry 3 --retry-delay 5 \
             https://github.com/HomuHomu833/android-ndk-custom/releases/download/r30/android-ndk-r30-aarch64-linux-android.tar.xz \
             -o ndk.tar.xz
-          echo "正在下载 CMake..."
           curl -L --retry 3 --retry-delay 5 \
             https://github.com/HomuHomu833/cmake-custom/releases/download/3.31.6/cmake-aarch64-linux-android.tar.xz \
             -o cmake.tar.xz
 
-      # 2. 分别解压
-      - name: 解压所有文件
+      # 2. 分别解压到临时目录
+      - name: Extract all
         run: |
           mkdir -p sdk_tmp ndk_tmp cmake_tmp
-          echo "解压 SDK..."
           tar -xJf sdk.tar.xz -C sdk_tmp
-          echo "解压 NDK..."
           tar -xJf ndk.tar.xz -C ndk_tmp
-          echo "解压 CMake..."
           tar -xJf cmake.tar.xz -C cmake_tmp
-          echo "=== SDK 目录结构 ===" && ls -la sdk_tmp/
-          echo "=== NDK 目录结构 ===" && ls -la ndk_tmp/
-          echo "=== CMake 目录结构 ===" && ls -la cmake_tmp/
+          echo "=== SDK ===" && ls -la sdk_tmp/
+          echo "=== NDK ===" && ls -la ndk_tmp/
+          echo "=== CMake ===" && ls -la cmake_tmp/
 
       # 3. 重组为标准 android-sdk 结构
-      - name: 重组目录
+      - name: Restructure
         run: |
           mkdir -p android-sdk
-          echo "合并 SDK..."
+
+          # SDK 内容铺到 android-sdk/
           cp -a sdk_tmp/* android-sdk/
-          echo "合并 NDK..."
+
+          # NDK 放到 android-sdk/ndk/
           mkdir -p android-sdk/ndk
           cp -a ndk_tmp/* android-sdk/ndk/
-          echo "合并 CMake..."
+
+          # CMake 放到 android-sdk/cmake/
           mkdir -p android-sdk/cmake
           cp -a cmake_tmp/* android-sdk/cmake/
-          echo "=== 最终目录结构 ==="
+
+          echo "=== Final structure ==="
           ls -la android-sdk/
+          ls -la android-sdk/ndk/ || true
+          ls -la android-sdk/cmake/ || true
 
       # 4. 重新打包
-      - name: 重新打包
+      - name: Repack
         run: |
           tar -cJf repacked.tar.xz android-sdk/
           sha256sum repacked.tar.xz > repacked.tar.xz.sha256
-          echo "打包完成！"
 
       # 5. 发布
-      - name: 发布到 Release
+      - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
