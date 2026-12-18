@@ -121,6 +121,9 @@ info "配置环境变量..."
 BASHRC="$HOME/.bashrc"
 ZSHRC="$HOME/.zshrc"
 
+# ★ 修复：全新 Termux 没有 .bashrc/.zshrc，先 touch 确保文件存在
+touch "$BASHRC" "$ZSHRC" 2>/dev/null || true
+
 ENV_LINES="
 # >>> android-sdk-termux >>>
 export ANDROID_HOME=$SDK_DIR
@@ -133,16 +136,23 @@ export PATH=\$PATH:\$ANDROID_HOME/ndk/30.0.16248370
 "
 
 for rc in "$BASHRC" "$ZSHRC"; do
-    if [ -f "$rc" ]; then
-        # 只有标记完整时才做范围删除，防止吞掉 rc 文件其他内容
-        if grep -q '# >>> android-sdk-termux >>>' "$rc" && grep -q '# <<< android-sdk-termux <<<' "$rc"; then
-            sed -i '/# >>> android-sdk-termux/,/# <<< android-sdk-termux/d' "$rc"
-        elif grep -q '# >>> android-sdk-termux' "$rc"; then
-            # 标记不完整（被手动改过），只删包含标记的行
-            sed -i '/# >>> android-sdk-termux/d' "$rc"
-            sed -i '/# <<< android-sdk-termux/d' "$rc"
-        fi
-        echo "$ENV_LINES" >> "$rc"
+    # 只有标记完整时才做范围删除，防止吞掉 rc 文件其他内容
+    if grep -q '# >>> android-sdk-termux >>>' "$rc" && grep -q '# <<< android-sdk-termux <<<' "$rc"; then
+        sed -i '/# >>> android-sdk-termux/,/# <<< android-sdk-termux/d' "$rc"
+    elif grep -q '# >>> android-sdk-termux' "$rc"; then
+        # 标记不完整（被手动改过），只删包含标记的行
+        sed -i '/# >>> android-sdk-termux/d' "$rc"
+        sed -i '/# <<< android-sdk-termux/d' "$rc"
+    fi
+    echo "$ENV_LINES" >> "$rc"
+done
+
+# 验证写入
+for rc in "$BASHRC" "$ZSHRC"; do
+    if grep -q "ANDROID_HOME" "$rc" 2>/dev/null; then
+        ok "$rc 环境变量写入成功"
+    else
+        warn "$rc 环境变量写入可能失败，请手动检查"
     fi
 done
 
@@ -165,14 +175,21 @@ jdk21 > /dev/null 2>&1 || true
 "
 
 for rc in "$BASHRC" "$ZSHRC"; do
-    if [ -f "$rc" ]; then
-        if grep -q '# >>> java switcher >>>' "$rc" && grep -q '# <<< java switcher <<<' "$rc"; then
-            sed -i '/# >>> java switcher/,/# <<< java switcher/d' "$rc"
-        elif grep -q '# >>> java switcher' "$rc"; then
-            sed -i '/# >>> java switcher/d' "$rc"
-            sed -i '/# <<< java switcher/d' "$rc"
-        fi
-        echo "$JAVA_SWITCHER" >> "$rc"
+    if grep -q '# >>> java switcher >>>' "$rc" && grep -q '# <<< java switcher <<<' "$rc"; then
+        sed -i '/# >>> java switcher/,/# <<< java switcher/d' "$rc"
+    elif grep -q '# >>> java switcher' "$rc"; then
+        sed -i '/# >>> java switcher/d' "$rc"
+        sed -i '/# <<< java switcher/d' "$rc"
+    fi
+    echo "$JAVA_SWITCHER" >> "$rc"
+done
+
+# 验证 Java switcher 写入
+for rc in "$BASHRC" "$ZSHRC"; do
+    if grep -q "jdk21" "$rc" 2>/dev/null; then
+        ok "$rc Java switcher 写入成功"
+    else
+        warn "$rc Java switcher 写入可能失败"
     fi
 done
 
