@@ -3,7 +3,7 @@
 # ============================================================
 # android-sdk-termux 一键安装脚本
 # 仓库: https://github.com/linkedcpu/termux-android-sdk
-# 用法: bash install.sh  （无需参数，代理已内置）
+# 用法: bash install.sh
 # ============================================================
 
 set -e
@@ -20,12 +20,9 @@ ok()    { echo -e "${GREEN}[OK]${NC} $1"; }
 warn()  { echo -e "${YELLOW}[WARN]${NC} $1"; }
 err()   { echo -e "${RED}[ERROR]${NC} $1"; exit 1; }
 
-# ---------- 内置代理（直接改这里切换，空=直连） ----------
+# ---------- 内置代理 ----------
 PROXY="https://gh-proxy.com"
-# PROXY=""                           # 直连
-# PROXY="https://mirror.ghproxy.com" # 备选1
-# PROXY="https://github.moeyy.xyz"   # 备选2
-# PROXY="https://ghfast.top"         # 备选3
+# PROXY=""  # 直连
 
 # ---------- 检测 Termux ----------
 if [ -z "$PREFIX" ] || [ ! -d "/data/data/com.termux/files" ]; then
@@ -38,10 +35,8 @@ TAG="android-sdk-termux"
 ARCHIVE="android-sdk-termux.tar.zst"
 SHA256="android-sdk-termux.tar.zst.sha256"
 SDK_DIR="$HOME/android-sdk"
-TMP_DIR="$TMPDIR/sdk-install-$$"
-mkdir -p "$TMP_DIR"
+DOWNLOAD_DIR="$HOME"
 
-# 构造下载 URL
 RAW_URL="https://github.com/$REPO/releases/download/$TAG"
 DOWNLOAD_URL="$RAW_URL/$ARCHIVE"
 SHA256_URL="$RAW_URL/$SHA256"
@@ -56,39 +51,59 @@ else
 fi
 
 info "安装目录: $SDK_DIR"
+info "下载目录: $DOWNLOAD_DIR"
 
 # ---------- 安装依赖 ----------
 info "检查并安装依赖..."
 pkg update -y -q
 pkg install -y -q zstd wget openjdk-17 openjdk-21 2>/dev/null || true
 
-# ---------- 下载 ----------
-cd "$TMP_DIR"
+# ---------- 本地校验 & 按需下载 ----------
+NEED_DOWNLOAD=1
 
-info "下载 Release 包..."
-info "URL: $DOWNLOAD_URL"
-wget -q --show-progress "$DOWNLOAD_URL" -O "$ARCHIVE"
-
-wget -q "$SHA256_URL" -O "$SHA256" 2>/dev/null || true
-
-# ---------- 校验 ----------
-if [ -f "$SHA256" ]; then
-    info "校验 SHA256..."
-    sed -i "s|.*android-sdk-termux|$ARCHIVE|" "$SHA256" 2>/dev/null || true
-    cd "$TMP_DIR"
-    if sha256sum -c "$SHA256" 2>/dev/null; then
-        ok "SHA256 校验通过"
+if [ -f "$DOWNLOAD_DIR/$ARCHIVE" ] && [ -f "$DOWNLOAD_DIR/$SHA256" ]; then
+    info "本地已存在压缩包和校验文件，正在校验..."
+    EXPECTED=$(awk '{print $1}' "$DOWNLOAD_DIR/$SHA256" | head -1)
+    ACTUAL=$(sha256sum "$DOWNLOAD_DIR/$ARCHIVE" | awk '{print $1}')
+    if [ "$EXPECTED" = "$ACTUAL" ]; then
+        ok "本地文件校验通过，跳过下载"
+        NEED_DOWNLOAD=0
     else
-        warn "SHA256 校验失败，继续安装..."
+        warn "本地文件校验不匹配（期望: $EXPECTED，实际: $ACTUAL）"
+        warn "将重新下载..."
     fi
 else
-    warn "未找到校验文件，跳过校验"
+    info "本地文件不完整，需要下载"
+fi
+
+if [ "$NEED_DOWNLOAD" -eq 1 ]; then
+    cd "$DOWNLOAD_DIR"
+    info "下载 Release 包..."
+    info "URL: $DOWNLOAD_URL"
+    if ! wget -q --show-progress -c "$DOWNLOAD_URL" -O "$DOWNLOAD_DIR/$ARCHIVE"; then
+        err "下载失败！请检查网络连接或代理是否可用"
+    fi
+
+    info "下载校验文件..."
+    if ! wget -q "$SHA256_URL" -O "$DOWNLOAD_DIR/$SHA256"; then
+        warn "校验文件下载失败，跳过校验"
+    else
+        # 下载后再次校验
+        EXPECTED=$(awk '{print $1}' "$DOWNLOAD_DIR/$SHA256" | head -1)
+        ACTUAL=$(sha256sum "$DOWNLOAD_DIR/$ARCHIVE" | awk '{print $1}')
+        if [ "$EXPECTED" = "$ACTUAL" ]; then
+            ok "SHA256 校验通过"
+        else
+            warn "SHA256 校验失败（期望: $EXPECTED，实际: $ACTUAL）"
+            warn "继续安装..."
+        fi
+    fi
 fi
 
 # ---------- 解压 ----------
 info "解压到 $SDK_DIR ..."
 rm -rf "$SDK_DIR"
-tar --zstd -xf "$ARCHIVE" -C "$HOME/"
+tar --zstd -xf "$DOWNLOAD_DIR/$ARCHIVE" -C "$HOME/"
 ok "解压完成"
 
 # ---------- 环境变量 (SDK) ----------
@@ -162,21 +177,13 @@ info "验证安装..."
 echo -n "  sdkmanager: " && (sdkmanager --version 2>/dev/null || echo "未找到（可能需要 source ~/.bashrc）")
 echo -n "  cmake:      " && (cmake --version 2>/dev/null | head -1 || echo "未找到")
 echo -n "  java:       " && (java -version 2>&1 | head -1 || echo "未找到")
-echo -n "  platforms:  " && ls "$SDK_DIR/platforms/" 2>/dev/null || echo "未找到"
-echo -n "  NDK:        " && ls "$SDK_DIR/ndk/" 2>/dev/null || echo "未找到"
-echo -n "  aapt2:      " && ls "$AAPT2_PATH" 2>/dev/null || echo "未找到"
-
-# ---------- 压缩包处理（默认保留到 $HOME） ----------
-mv "$TMP_DIR/$ARCHIVE" "$HOME/$ARCHIVE" 2>/dev/null || true
-mv "$TMP_DIR/$SHA256" "$HOME/$SHA256" 2>/dev/null || true
-info "压缩包已保留于 $HOME/$ARCHIVE"
-
-# ---------- 清理临时目录 ----------
-rm -rf "$TMP_DIR"
+echo -n "  platforms:  " && (ls "$SDK_DIR/platforms/" 2>/dev/null || echo "未找到")
+echo -n "  NDK:        " && (ls "$SDK_DIR/ndk/" 2>/dev/null || echo "未找到")
+echo -n "  aapt2:      " && (ls "$AAPT2_PATH" 2>/dev/null || echo "未找到")
 
 # ---------- 完成 ----------
 echo
-ok "安装完成！"
+ok "安装完成！压缩包保留于 $DOWNLOAD_DIR/$ARCHIVE"
 echo
 echo -e "${CYAN}下一步：${NC}"
 echo "  source ~/.bashrc              # 让环境变量在当前 shell 生效"
