@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 env:
-  CACHE_VERSION: 1
+  CACHE_VERSION: 2
   RELEASE_TAG: android-sdk-termux
 
 jobs:
@@ -17,7 +17,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # ---------- 缓存 ----------
+      # ---------- 缓存（只缓存下载的 tar.xz） ----------
       - name: 恢复下载缓存
         id: cache-downloads
         uses: actions/cache@v4
@@ -26,70 +26,73 @@ jobs:
             sdk.tar.xz
             ndk.tar.xz
             cmake.tar.xz
-            platform-34.zip
-            platform-35.zip
-            platform-36.zip
-            platform-37.zip
-          key: ${{ runner.os }}-repack-${{ env.CACHE_VERSION }}-sdk37-ndkr30-cmake3.31.6-platforms
+          key: ${{ runner.os }}-repack-${{ env.CACHE_VERSION }}-sdk37-ndkr30-cmake3.31.6
 
       # ---------- 下载（缓存未命中才跑） ----------
       - name: Download all
         if: steps.cache-downloads.outputs.cache-hit != 'true'
         run: |
-          echo "=== 下载 SDK ==="
           curl -L --retry 3 --retry-delay 5 \
             https://github.com/HomuHomu833/android-sdk-custom/releases/download/37.0.0/android-sdk-aarch64-linux-android.tar.xz \
             -o sdk.tar.xz
-          echo "=== 下载 NDK ==="
           curl -L --retry 3 --retry-delay 5 \
             https://github.com/HomuHomu833/android-ndk-custom/releases/download/r30/android-ndk-r30-aarch64-linux-android.tar.xz \
             -o ndk.tar.xz
-          echo "=== 下载 CMake ==="
           curl -L --retry 3 --retry-delay 5 \
             https://github.com/HomuHomu833/cmake-custom/releases/download/3.31.6/cmake-aarch64-linux-android.tar.xz \
             -o cmake.tar.xz
-          echo "=== 下载 platforms ==="
-          curl -L --retry 3 --retry-delay 5 \
-            https://dl.google.com/android/repository/platform-34_r0-linux.zip \
-            -o platform-34.zip
-          curl -L --retry 3 --retry-delay 5 \
-            https://dl.google.com/android/repository/platform-35_r1-linux.zip \
-            -o platform-35.zip
-          curl -L --retry 3 --retry-delay 5 \
-            https://dl.google.com/android/repository/platform-36_r1-linux.zip \
-            -o platform-36.zip
-          curl -L --retry 3 --retry-delay 5 \
-            https://dl.google.com/android/repository/platform-37_r1-linux.zip \
-            -o platform-37.zip
 
-      # ---------- 解压 ----------
+      # ---------- 解压 SDK / NDK / CMake ----------
       - name: Extract all
         run: |
-          mkdir -p sdk_tmp ndk_tmp cmake_tmp platforms_tmp
+          mkdir -p sdk_tmp ndk_tmp cmake_tmp
           tar -xJf sdk.tar.xz -C sdk_tmp
           tar -xJf ndk.tar.xz -C ndk_tmp
           tar -xJf cmake.tar.xz -C cmake_tmp
-          # platforms 解压后一般是 android-XX/ 目录
-          unzip -q platform-34.zip -d platforms_tmp/
-          unzip -q platform-35.zip -d platforms_tmp/
-          unzip -q platform-36.zip -d platforms_tmp/
-          unzip -q platform-37.zip -d platforms_tmp/
           echo "=== SDK ===" && ls -la sdk_tmp/
           echo "=== NDK ===" && ls -la ndk_tmp/
           echo "=== CMake ===" && ls -la cmake_tmp/
-          echo "=== Platforms ===" && ls -la platforms_tmp/
 
-      # ---------- 重组 ----------
-      - name: Restructure
+      # ---------- 初始化 android-sdk 目录 ----------
+      - name: Init SDK root
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y tree
-
-          # SDK：本身就是 android-sdk/ 目录，直接作为外层容器
+          # SDK 本身就是 android-sdk/ 目录，直接作为外层容器
           cp -a sdk_tmp/android-sdk .
 
-          # platforms：塞进 android-sdk/platforms/
-          mkdir -p android-sdk/platforms
-          cp -a platforms_tmp/android-* android-sdk/platforms/
+      # ---------- 用 sdkmanager 安装 platforms ----------
+      - name: Install platforms via sdkmanager
+        run: |
+          export SDK_ROOT="$PWD/android-sdk"
+          
+          # 找到 cmdline-tools 里的 sdkmanager
+          CMDLINE_BIN=$(find android-sdk/cmdline-tools -name sdkmanager -type f | head -1)
+          if [ -z "$CMDLINE_BIN" ]; then
+            echo "ERROR: sdkmanager not found in cmdline-tools"
+            echo "=== cmdline-tools 结构 ==="
+            find android-sdk/cmdline-tools -type f | head -20
+            exit 1
+          fi
+          echo "Using sdkmanager: $CMDLINE_BIN"
+          chmod +x "$CMDLINE_BIN"
+          
+          # 同意所有 license
+          yes | $CMDLINE_BIN --licenses --sdk_root="$SDK_ROOT" > /dev/null 2>&1 || true
+          
+          # 安装 platforms 34/35/36/37
+          $CMDLINE_BIN --install \
+            "platforms;android-34" \
+            "platforms;android-35" \
+            "platforms;android-36" \
+            "platforms;android-37" \
+            --sdk_root="$SDK_ROOT"
+          
+          echo "=== platforms 安装完成 ==="
+          ls -la android-sdk/platforms/
+
+      # ---------- 重组 NDK + CMake ----------
+      - name: Restructure NDK & CMake
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y tree
 
           # NDK：剥掉 android-ndk-r30，内容放进 android-sdk/ndk/30.0.16248370/
           mkdir -p android-sdk/ndk/30.0.16248370
@@ -108,6 +111,7 @@ jobs:
           tar -cJf android-sdk-termux.tar.xz android-sdk/
           sha256sum android-sdk-termux.tar.xz > android-sdk-termux.tar.xz.sha256
           echo "打包完成"
+          ls -lh android-sdk-termux.tar.xz
 
       # ---------- 发布：固定 Tag，只保留一个 Release ----------
       - name: Release（单包固定）
