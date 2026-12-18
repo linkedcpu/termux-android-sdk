@@ -41,10 +41,23 @@ source ~/.bashrc
 ### 脚本自动完成
 
 - 安装依赖：`zstd`、`wget`、`openjdk-17`、`openjdk-21`
-- 下载并解压 SDK 到 `~/android-sdk`
+- 下载压缩包（支持 `wget -c` 断点续传）与 `.sha256`，并校验
+- 若本地已有压缩包且校验通过，跳过下载
+- 解压 SDK 到 `~/android-sdk`，解压成功后写入标记文件 `.installed_ok`
+- 若已存在 `.installed_ok`，跳过解压（重复运行秒过）
 - 配置环境变量（`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`PATH`）
 - 配置 Java 切换函数（`jdk17` / `jdk21`，默认 21）
 - 写入 `~/.gradle/gradle.properties` 的 `aapt2FromMavenOverride`
+
+### 幂等与断点续传
+
+脚本可安全重复运行：
+
+- **下载**：使用 `wget -c` 断点续传；本地文件已完整（校验通过）则跳过下载
+- **解压**：以 `~/android-sdk/.installed_ok` 标记文件判断，已解压完成则跳过
+- **环境变量 / Java 切换**：以 `# >>> ... >>>` / `# <<< ... <<<` 标记块管理，重复运行不会重复追加
+
+中途 `Ctrl+C` 或断网后重新运行脚本，可自动从断点继续，不会留下损坏状态。
 
 ### 验证
 
@@ -139,6 +152,22 @@ export PATH=$ANDROID_HOME/cmake/3.22.1/bin:$PATH
 export PATH=$ANDROID_HOME/cmake/3.31.6/bin:$PATH
 ```
 
+## 重新解压 / 强制重装
+
+脚本以标记文件 `~/android-sdk/.installed_ok` 判断是否已解压。若需强制重新解压（例如 SDK 目录被部分删除）：
+
+```bash
+rm -f ~/android-sdk/.installed_ok
+bash install.sh
+```
+
+若需连压缩包一起重新下载：
+
+```bash
+rm -f ~/android-sdk/.installed_ok ~/android-sdk-termux.tar.zst ~/android-sdk-termux.tar.zst.sha256
+bash install.sh
+```
+
 ## Gradle 配置
 
 安装脚本已自动写入 `~/.gradle/gradle.properties`：
@@ -162,6 +191,12 @@ echo "android.aapt2FromMavenOverride=$HOME/android-sdk/build-tools/37.0.0/aapt2"
 
 ```bash
 sha256sum -c android-sdk-termux.tar.zst.sha256
+```
+
+当前版本（`android-sdk-termux` tag）压缩包 SHA256：
+
+```
+3c7de03e0360ad15b1b30508a143e709509a08f9b9abdcdd6ed1053386416267
 ```
 
 ## 构建
