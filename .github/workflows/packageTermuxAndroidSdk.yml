@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 env:
-  CACHE_VERSION: 3
+  CACHE_VERSION: 5
   RELEASE_TAG: android-sdk-termux
 
 jobs:
@@ -24,10 +24,13 @@ jobs:
         with:
           path: |
             sdk.tar.xz
-            ndk.tar.xz
+            ndk-r27.tar.xz
+            ndk-r28.tar.xz
+            ndk-r29.tar.xz
+            ndk-r30.tar.xz
             cmake-3.31.6.tar.xz
             cmake-3.22.1.tar.xz
-          key: ${{ runner.os }}-repack-${{ env.CACHE_VERSION }}-sdk37-ndkr30-cmake3316-3221
+          key: ${{ runner.os }}-repack-${{ env.CACHE_VERSION }}-sdk37-ndk27-28-29-30-cmake3316-3221
 
       # ---------- 下载（缓存未命中才跑） ----------
       - name: Download all
@@ -37,8 +40,17 @@ jobs:
             https://github.com/HomuHomu833/android-sdk-custom/releases/download/37.0.0/android-sdk-aarch64-linux-android.tar.xz \
             -o sdk.tar.xz
           curl -L --retry 3 --retry-delay 5 \
+            https://github.com/HomuHomu833/android-ndk-custom/releases/download/r27/android-ndk-r27-aarch64-linux-android.tar.xz \
+            -o ndk-r27.tar.xz
+          curl -L --retry 3 --retry-delay 5 \
+            https://github.com/HomuHomu833/android-ndk-custom/releases/download/r28/android-ndk-r28-aarch64-linux-android.tar.xz \
+            -o ndk-r28.tar.xz
+          curl -L --retry 3 --retry-delay 5 \
+            https://github.com/HomuHomu833/android-ndk-custom/releases/download/r29/android-ndk-r29-aarch64-linux-android.tar.xz \
+            -o ndk-r29.tar.xz
+          curl -L --retry 3 --retry-delay 5 \
             https://github.com/HomuHomu833/android-ndk-custom/releases/download/r30/android-ndk-r30-aarch64-linux-android.tar.xz \
-            -o ndk.tar.xz
+            -o ndk-r30.tar.xz
           curl -L --retry 3 --retry-delay 5 \
             https://github.com/HomuHomu833/cmake-custom/releases/download/3.31.6/cmake-aarch64-linux-android.tar.xz \
             -o cmake-3.31.6.tar.xz
@@ -49,23 +61,24 @@ jobs:
       # ---------- 解压 ----------
       - name: Extract all
         run: |
-          mkdir -p sdk_tmp ndk_tmp cmake_316_tmp cmake_221_tmp
+          mkdir -p sdk_tmp ndk_r27_tmp ndk_r28_tmp ndk_r29_tmp ndk_r30_tmp cmake_316_tmp cmake_221_tmp
           tar -xJf sdk.tar.xz -C sdk_tmp
-          tar -xJf ndk.tar.xz -C ndk_tmp
+          tar -xJf ndk-r27.tar.xz -C ndk_r27_tmp
+          tar -xJf ndk-r28.tar.xz -C ndk_r28_tmp
+          tar -xJf ndk-r29.tar.xz -C ndk_r29_tmp
+          tar -xJf ndk-r30.tar.xz -C ndk_r30_tmp
           tar -xJf cmake-3.31.6.tar.xz -C cmake_316_tmp
           tar -xJf cmake-3.22.1.tar.xz -C cmake_221_tmp
           echo "=== SDK ===" && ls -la sdk_tmp/
-          echo "=== NDK ===" && ls -la ndk_tmp/
-          echo "=== CMake 3.31.6 ===" && ls -la cmake_316_tmp/
-          echo "=== CMake 3.22.1 ===" && ls -la cmake_221_tmp/
+          echo "=== NDK r27 ===" && ls -la ndk_r27_tmp/
+          echo "=== NDK r28 ===" && ls -la ndk_r28_tmp/
+          echo "=== NDK r29 ===" && ls -la ndk_r29_tmp/
+          echo "=== NDK r30 ===" && ls -la ndk_r30_tmp/
 
       # ---------- 初始化 SDK root + 修复 cmdline-tools 结构 ----------
       - name: Init SDK root & Fix cmdline-tools
         run: |
-          # SDK 本身就是 android-sdk/ 目录，直接作为外层容器
           cp -a sdk_tmp/android-sdk .
-
-          # 修复 cmdline-tools 结构：如果 sdkmanager 直接在 cmdline-tools/bin/ 下，包一层 latest/
           if [ -f android-sdk/cmdline-tools/bin/sdkmanager ] && [ ! -d android-sdk/cmdline-tools/latest ]; then
             echo "Wrapping cmdline-tools into latest/"
             mkdir -p android-sdk/cmdline-tools/latest
@@ -73,12 +86,9 @@ jobs:
             mv android-sdk/cmdline-tools/lib android-sdk/cmdline-tools/latest/ 2>/dev/null || true
             mv android-sdk/cmdline-tools/source.properties android-sdk/cmdline-tools/latest/ 2>/dev/null || true
           fi
-
-          # 确保 latest 有个 source.properties（sdkmanager 自检需要）
           if [ -d android-sdk/cmdline-tools/latest ] && [ ! -f android-sdk/cmdline-tools/latest/source.properties ]; then
             echo "Pkg.Revision=13.0" > android-sdk/cmdline-tools/latest/source.properties
           fi
-
           echo "=== cmdline-tools 最终结构 ==="
           find android-sdk/cmdline-tools -type f | head -20
 
@@ -86,8 +96,6 @@ jobs:
       - name: Install platforms via sdkmanager
         run: |
           export SDK_ROOT="$PWD/android-sdk"
-
-          # 找到 sdkmanager（兼容 latest/bin/ 和 bin/ 两种结构）
           CMDLINE_BIN=$(find android-sdk/cmdline-tools -name sdkmanager -type f | head -1)
           if [ -z "$CMDLINE_BIN" ]; then
             echo "ERROR: sdkmanager not found!"
@@ -96,17 +104,12 @@ jobs:
           fi
           echo "Using sdkmanager: $CMDLINE_BIN"
           chmod +x "$CMDLINE_BIN"
-
-          # 同意所有 license
           yes | $CMDLINE_BIN --licenses --sdk_root="$SDK_ROOT" > /dev/null 2>&1 || true
-
-          # 安装 platforms 34/35/36
           $CMDLINE_BIN --install \
             "platforms;android-34" \
             "platforms;android-35" \
             "platforms;android-36" \
             --sdk_root="$SDK_ROOT" || true
-
           echo "=== platforms 安装完成 ==="
           ls -la android-sdk/platforms/
 
@@ -115,30 +118,43 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y tree
 
-          # NDK → android-sdk/ndk/30.0.16248370/
-          mkdir -p android-sdk/ndk/30.0.16248370
-          cp -a ndk_tmp/android-ndk-r30/* android-sdk/ndk/30.0.16248370/
+          mkdir -p android-sdk/ndk/27.0.12077973
+          cp -a ndk_r27_tmp/android-ndk-r27/* android-sdk/ndk/27.0.12077973/
 
-          # CMake 3.31.6 → android-sdk/cmake/3.31.6/
+          mkdir -p android-sdk/ndk/28.0.13004108
+          cp -a ndk_r28_tmp/android-ndk-r28/* android-sdk/ndk/28.0.13004108/
+
+          mkdir -p android-sdk/ndk/29.0.14206865
+          cp -a ndk_r29_tmp/android-ndk-r29/* android-sdk/ndk/29.0.14206865/
+
+          mkdir -p android-sdk/ndk/30.0.16248370
+          cp -a ndk_r30_tmp/android-ndk-r30/* android-sdk/ndk/30.0.16248370/
+
           mkdir -p android-sdk/cmake/3.31.6
           cp -a cmake_316_tmp/3.31.6/* android-sdk/cmake/3.31.6/
 
-          # CMake 3.22.1 → android-sdk/cmake/3.22.1/
           mkdir -p android-sdk/cmake/3.22.1
           cp -a cmake_221_tmp/3.22.1/* android-sdk/cmake/3.22.1/
 
           echo "=== 最终结构（2层） ==="
           tree -L 2 android-sdk/
 
-      # ---------- 打包 ----------
+      # ---------- 打包（zstd 最大压缩） ----------
       - name: Repack
         run: |
-          tar -cJf android-sdk-termux.tar.xz android-sdk/
-          sha256sum android-sdk-termux.tar.xz > android-sdk-termux.tar.xz.sha256
-          echo "打包完成"
-          ls -lh android-sdk-termux.tar.xz
+          sudo apt-get update -qq && sudo apt-get install -y zstd
 
-      # ---------- 发布：固定 Tag，只保留一个 Release ----------
+          # zstd 参数：
+          #   -19   最高实用压缩等级（0-22）
+          #   -T0   多线程自动用满 CPU 核心
+          echo "开始 zstd 压缩打包..."
+          time tar -cf - android-sdk/ | zstd -19 -T0 -o android-sdk-termux.tar.zst
+
+          sha256sum android-sdk-termux.tar.zst > android-sdk-termux.tar.zst.sha256
+          echo "打包完成"
+          ls -lh android-sdk-termux.tar.zst
+
+      # ---------- 发布 ----------
       - name: Release（单包固定）
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -149,6 +165,6 @@ jobs:
           git tag -d "$TAG" 2>/dev/null || true
           git push origin ":refs/tags/$TAG" 2>/dev/null || true
           gh release create "$TAG" \
-            android-sdk-termux.tar.xz android-sdk-termux.tar.xz.sha256 \
+            android-sdk-termux.tar.zst android-sdk-termux.tar.zst.sha256 \
             --title "android-sdk-termux" \
-            --notes "SDK 37.0.0 + NDK r30 (30.0.16248370) + CMake 3.31.6 + CMake 3.22.1 + Platforms 34/35/36 | aarch64-linux-android | $(date +%Y-%m-%d)"
+            --notes "SDK 37.0.0 + NDK r27(27.0.12077973) r28(28.0.13004108) r29(29.0.14206865) r30(30.0.16248370) + CMake 3.31.6 + 3.22.1 + Platforms 34/35/36 | aarch64-linux-android | zstd | $(date +%Y-%m-%d)"
