@@ -21,7 +21,7 @@ warn()  { echo -e "${YELLOW}[WARN]${NC} $1"; }
 err()   { echo -e "${RED}[ERROR]${NC} $1"; exit 1; }
 
 # ---------- 内置代理 ----------
-PROXY="https://gh-proxy.com"
+PROXY="https://gh-proxy.org"
 # PROXY=""  # 直连（取消注释即可）
 
 # ---------- 检测 Termux ----------
