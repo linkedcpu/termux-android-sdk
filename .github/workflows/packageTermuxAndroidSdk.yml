@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 env:
-  CACHE_VERSION: 5
+  CACHE_VERSION: 6
   RELEASE_TAG: android-sdk-termux
 
 jobs:
@@ -24,13 +24,15 @@ jobs:
         with:
           path: |
             sdk.tar.xz
+            sdk-35.0.2.tar.xz
+            sdk-36.0.1.tar.xz
             ndk-r27.tar.xz
             ndk-r28.tar.xz
             ndk-r29.tar.xz
             ndk-r30.tar.xz
             cmake-3.31.6.tar.xz
             cmake-3.22.1.tar.xz
-          key: ${{ runner.os }}-repack-${{ env.CACHE_VERSION }}-sdk37-ndk27-28-29-30-cmake3316-3221
+          key: ${{ runner.os }}-repack-${{ env.CACHE_VERSION }}-sdk37-352-361-ndk27-28-29-30-cmake3316-3221
 
       # ---------- 下载（缓存未命中才跑） ----------
       - name: Download all
@@ -39,6 +41,12 @@ jobs:
           curl -L --retry 3 --retry-delay 5 \
             https://github.com/HomuHomu833/android-sdk-custom/releases/download/37.0.0/android-sdk-aarch64-linux-android.tar.xz \
             -o sdk.tar.xz
+          curl -L --retry 3 --retry-delay 5 \
+            https://github.com/HomuHomu833/android-sdk-custom/releases/download/35.0.2/android-sdk-aarch64-linux-android.tar.xz \
+            -o sdk-35.0.2.tar.xz
+          curl -L --retry 3 --retry-delay 5 \
+            https://github.com/HomuHomu833/android-sdk-custom/releases/download/36.0.1/android-sdk-aarch64-linux-android.tar.xz \
+            -o sdk-36.0.1.tar.xz
           curl -L --retry 3 --retry-delay 5 \
             https://github.com/HomuHomu833/android-ndk-custom/releases/download/r27/android-ndk-r27-aarch64-linux-android.tar.xz \
             -o ndk-r27.tar.xz
@@ -61,19 +69,21 @@ jobs:
       # ---------- 解压 ----------
       - name: Extract all
         run: |
-          mkdir -p sdk_tmp ndk_r27_tmp ndk_r28_tmp ndk_r29_tmp ndk_r30_tmp cmake_316_tmp cmake_221_tmp
+          mkdir -p sdk_tmp sdk_35_02_tmp sdk_36_10_tmp \
+                   ndk_r27_tmp ndk_r28_tmp ndk_r29_tmp ndk_r30_tmp \
+                   cmake_316_tmp cmake_221_tmp
           tar -xJf sdk.tar.xz -C sdk_tmp
+          tar -xJf sdk-35.0.2.tar.xz -C sdk_35_02_tmp
+          tar -xJf sdk-36.0.1.tar.xz -C sdk_36_10_tmp
           tar -xJf ndk-r27.tar.xz -C ndk_r27_tmp
           tar -xJf ndk-r28.tar.xz -C ndk_r28_tmp
           tar -xJf ndk-r29.tar.xz -C ndk_r29_tmp
           tar -xJf ndk-r30.tar.xz -C ndk_r30_tmp
           tar -xJf cmake-3.31.6.tar.xz -C cmake_316_tmp
           tar -xJf cmake-3.22.1.tar.xz -C cmake_221_tmp
-          echo "=== SDK ===" && ls -la sdk_tmp/
-          echo "=== NDK r27 ===" && ls -la ndk_r27_tmp/
-          echo "=== NDK r28 ===" && ls -la ndk_r28_tmp/
-          echo "=== NDK r29 ===" && ls -la ndk_r29_tmp/
-          echo "=== NDK r30 ===" && ls -la ndk_r30_tmp/
+          echo "=== SDK 37 ===" && ls -la sdk_tmp/
+          echo "=== SDK 35.0.2 ===" && ls -la sdk_35_02_tmp/
+          echo "=== SDK 36.0.1(目录36.1.0) ===" && ls -la sdk_36_10_tmp/
 
       # ---------- 初始化 SDK root + 修复 cmdline-tools 结构 ----------
       - name: Init SDK root & Fix cmdline-tools
@@ -91,6 +101,37 @@ jobs:
           fi
           echo "=== cmdline-tools 最终结构 ==="
           find android-sdk/cmdline-tools -type f | head -20
+
+      # ---------- 提取 build-tools 35.0.2 / 36.1.0 ----------
+      - name: Extract build-tools 35.0.2 & 36.1.0
+        run: |
+          echo "=== 提取 build-tools/35.0.2 ==="
+          mkdir -p android-sdk/build-tools/35.0.2
+          cp -a sdk_35_02_tmp/android-sdk/build-tools/35.0.2/* android-sdk/build-tools/35.0.2/
+
+          echo "=== 提取 build-tools/36.1.0 ==="
+          mkdir -p android-sdk/build-tools/36.1.0
+          cp -a sdk_36_10_tmp/android-sdk/build-tools/36.1.0/* android-sdk/build-tools/36.1.0/
+
+          echo "=== build-tools 目录 ==="
+          ls -la android-sdk/build-tools/
+
+      # ---------- 验证 aapt2 架构 ----------
+      - name: Verify aapt2 arch
+        run: |
+          echo "=== 验证 35.0.2/aapt2 ==="
+          file android-sdk/build-tools/35.0.2/aapt2
+          file android-sdk/build-tools/35.0.2/aapt2 | grep -q "aarch64" || (echo "ERROR: 35.0.2/aapt2 不是 aarch64!" && exit 1)
+
+          echo "=== 验证 36.1.0/aapt2 ==="
+          file android-sdk/build-tools/36.1.0/aapt2
+          file android-sdk/build-tools/36.1.0/aapt2 | grep -q "aarch64" || (echo "ERROR: 36.1.0/aapt2 不是 aarch64!" && exit 1)
+
+          echo "=== 验证 37.0.0/aapt2 ==="
+          file android-sdk/build-tools/37.0.0/aapt2
+          file android-sdk/build-tools/37.0.0/aapt2 | grep -q "aarch64" || (echo "ERROR: 37.0.0/aapt2 不是 aarch64!" && exit 1)
+
+          echo "全部 aapt2 架构验证通过 ✓"
 
       # ---------- 用 sdkmanager 安装 platforms ----------
       - name: Install platforms via sdkmanager
@@ -144,9 +185,6 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y zstd
 
-          # zstd 参数：
-          #   -19   最高实用压缩等级（0-22）
-          #   -T0   多线程自动用满 CPU 核心
           echo "开始 zstd 压缩打包..."
           time tar -cf - android-sdk/ | zstd -19 -T0 -o android-sdk-termux.tar.zst
 
@@ -167,4 +205,4 @@ jobs:
           gh release create "$TAG" \
             android-sdk-termux.tar.zst android-sdk-termux.tar.zst.sha256 \
             --title "android-sdk-termux" \
-            --notes "SDK 37.0.0 + NDK r27(27.0.12077973) r28(28.0.13004108) r29(29.0.14206865) r30(30.0.16248370) + CMake 3.31.6 + 3.22.1 + Platforms 34/35/36 | aarch64-linux-android | zstd | $(date +%Y-%m-%d)"
+            --notes "SDK 37.0.0 + build-tools 35.0.2/36.1.0/37.0.0 + NDK r27(27.0.12077973) r28(28.0.13004108) r29(29.0.14206865) r30(30.0.16248370) + CMake 3.31.6 + 3.22.1 + Platforms 34/35/36 | aarch64-linux-android | zstd | $(date +%Y-%m-%d)"
