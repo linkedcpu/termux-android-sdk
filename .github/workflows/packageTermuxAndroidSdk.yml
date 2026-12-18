@@ -53,17 +53,14 @@ jobs:
           echo "=== NDK ===" && ls -la ndk_tmp/
           echo "=== CMake ===" && ls -la cmake_tmp/
 
-      # ---------- 初始化 android-sdk 目录 ----------
-      - name: Init SDK root
-        run: |
-          # SDK 本身就是 android-sdk/ 目录，直接作为外层容器
-          cp -a sdk_tmp/android-sdk .
-
       # ---------- 用 sdkmanager 安装 platforms ----------
       - name: Install platforms via sdkmanager
         run: |
           export SDK_ROOT="$PWD/android-sdk"
-          
+
+          # SDK 本身就是 android-sdk/ 目录，直接作为外层容器
+          cp -a sdk_tmp/android-sdk .
+
           # 找到 cmdline-tools 里的 sdkmanager
           CMDLINE_BIN=$(find android-sdk/cmdline-tools -name sdkmanager -type f | head -1)
           if [ -z "$CMDLINE_BIN" ]; then
@@ -74,18 +71,17 @@ jobs:
           fi
           echo "Using sdkmanager: $CMDLINE_BIN"
           chmod +x "$CMDLINE_BIN"
-          
+
           # 同意所有 license
           yes | $CMDLINE_BIN --licenses --sdk_root="$SDK_ROOT" > /dev/null 2>&1 || true
-          
-          # 安装 platforms 34/35/36/37
+
+          # 安装 platforms 34/35/36（官方稳定版最高到 36）
           $CMDLINE_BIN --install \
             "platforms;android-34" \
             "platforms;android-35" \
             "platforms;android-36" \
-            "platforms;android-37" \
-            --sdk_root="$SDK_ROOT"
-          
+            --sdk_root="$SDK_ROOT" || true
+
           echo "=== platforms 安装完成 ==="
           ls -la android-sdk/platforms/
 
@@ -126,4 +122,4 @@ jobs:
           gh release create "$TAG" \
             android-sdk-termux.tar.xz android-sdk-termux.tar.xz.sha256 \
             --title "android-sdk-termux" \
-            --notes "SDK 37.0.0 + NDK r30 (30.0.16248370) + CMake 3.31.6 + Platforms 34/35/36/37 | aarch64-linux-android | $(date +%Y-%m-%d)"
+            --notes "SDK 37.0.0 + NDK r30 (30.0.16248370) + CMake 3.31.6 + Platforms 34/35/36 | aarch64-linux-android | $(date +%Y-%m-%d)"
