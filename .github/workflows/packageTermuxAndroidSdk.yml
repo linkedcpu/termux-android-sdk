@@ -1,0 +1,77 @@
+name: 打包 SDK + NDK + CMake
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  打包:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      # 1. 下载三个包
+      - name: 下载所有文件
+        run: |
+          echo "正在下载 SDK..."
+          curl -L --retry 3 --retry-delay 5 \
+            https://github.com/HomuHomu833/android-sdk-custom/releases/download/37.0.0/android-sdk-aarch64-linux-android.tar.xz \
+            -o sdk.tar.xz
+          echo "正在下载 NDK..."
+          curl -L --retry 3 --retry-delay 5 \
+            https://github.com/HomuHomu833/android-ndk-custom/releases/download/r30/android-ndk-r30-aarch64-linux-android.tar.xz \
+            -o ndk.tar.xz
+          echo "正在下载 CMake..."
+          curl -L --retry 3 --retry-delay 5 \
+            https://github.com/HomuHomu833/cmake-custom/releases/download/3.31.6/cmake-aarch64-linux-android.tar.xz \
+            -o cmake.tar.xz
+
+      # 2. 分别解压
+      - name: 解压所有文件
+        run: |
+          mkdir -p sdk_tmp ndk_tmp cmake_tmp
+          echo "解压 SDK..."
+          tar -xJf sdk.tar.xz -C sdk_tmp
+          echo "解压 NDK..."
+          tar -xJf ndk.tar.xz -C ndk_tmp
+          echo "解压 CMake..."
+          tar -xJf cmake.tar.xz -C cmake_tmp
+          echo "=== SDK 目录结构 ===" && ls -la sdk_tmp/
+          echo "=== NDK 目录结构 ===" && ls -la ndk_tmp/
+          echo "=== CMake 目录结构 ===" && ls -la cmake_tmp/
+
+      # 3. 重组为标准 android-sdk 结构
+      - name: 重组目录
+        run: |
+          mkdir -p android-sdk
+          echo "合并 SDK..."
+          cp -a sdk_tmp/* android-sdk/
+          echo "合并 NDK..."
+          mkdir -p android-sdk/ndk
+          cp -a ndk_tmp/* android-sdk/ndk/
+          echo "合并 CMake..."
+          mkdir -p android-sdk/cmake
+          cp -a cmake_tmp/* android-sdk/cmake/
+          echo "=== 最终目录结构 ==="
+          ls -la android-sdk/
+
+      # 4. 重新打包
+      - name: 重新打包
+        run: |
+          tar -cJf repacked.tar.xz android-sdk/
+          sha256sum repacked.tar.xz > repacked.tar.xz.sha256
+          echo "打包完成！"
+
+      # 5. 发布
+      - name: 发布到 Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create repacked-v1 \
+            repacked.tar.xz repacked.tar.xz.sha256 \
+            --title "android-sdk (SDK 37.0.0 + NDK r30 + CMake 3.31.6)" \
+            --notes "合并自 android-sdk-custom 37.0.0 + android-ndk-custom r30 + cmake-custom 3.31.6" \
+            || gh release upload repacked-v1 repacked.tar.xz repacked.tar.xz.sha256
