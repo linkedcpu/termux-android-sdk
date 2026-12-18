@@ -1,4 +1,4 @@
-# android-sdk-termux
+# termux-android-sdk
 
 预打包的 **Android SDK + NDK + CMake** 合集，面向 **Termux (aarch64-linux-android)** 环境，无需手动下载、配置、修补，解压即用。
 
@@ -6,7 +6,7 @@
 
 | 组件 | 版本 | 路径 |
 |------|------|------|
-| Android SDK | 37.0.0 | `build-tools/37.0.0/`, `platform-tools/` 等 |
+| Android SDK | 37.0.0 | `build-tools/37.0.0/`、`platform-tools/` 等 |
 | Android NDK | r27 (27.0.12077973) | `ndk/27.0.12077973/` |
 | Android NDK | r28 (28.0.13004108) | `ndk/28.0.13004108/` |
 | Android NDK | r29 (29.0.14206865) | `ndk/29.0.14206865/` |
@@ -17,7 +17,190 @@
 
 > 所有组件均为 **aarch64-linux-android** 架构，由 [HomuHomu833](https://github.com/HomuHomu833) 的 custom 仓库交叉编译提供。
 
-## 下载
+## 快速安装（推荐）
 
-从 [Releases](../../releases/tag/android-sdk-termux) 下载最新包：
+一行命令完成全部安装（SDK + NDK + CMake + OpenJDK 17/21 + Gradle 配置）：
 
+```bash
+bash <(wget -qO- https://raw.githubusercontent.com/linkedcpu/termux-android-sdk/main/install.sh)
+```
+
+或下载后执行：
+
+```bash
+wget https://raw.githubusercontent.com/linkedcpu/termux-android-sdk/main/install.sh
+bash install.sh
+```
+
+安装完成后执行：
+
+```bash
+source ~/.bashrc
+```
+
+### 脚本自动完成
+
+- 安装依赖：`zstd`、`wget`、`openjdk-17`、`openjdk-21`
+- 下载并解压 SDK 到 `~/android-sdk`
+- 配置环境变量（`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`PATH`）
+- 配置 Java 切换函数（`jdk17` / `jdk21`，默认 21）
+- 写入 `~/.gradle/gradle.properties` 的 `aapt2FromMavenOverride`
+
+### 验证
+
+```bash
+sdkmanager --version
+cmake --version
+java -version
+ls ~/android-sdk/platforms/
+ls ~/android-sdk/ndk/
+```
+
+## 手动安装
+
+从 [Releases](https://github.com/linkedcpu/termux-android-sdk/releases/tag/android-sdk-termux) 下载：
+
+```bash
+pkg install zstd wget
+wget https://github.com/linkedcpu/termux-android-sdk/releases/download/android-sdk-termux/android-sdk-termux.tar.zst
+wget https://github.com/linkedcpu/termux-android-sdk/releases/download/android-sdk-termux/android-sdk-termux.tar.zst.sha256
+
+# 校验
+sha256sum -c android-sdk-termux.tar.zst.sha256
+
+# 解压到 ~/
+tar --zstd -xf android-sdk-termux.tar.zst -C ~/
+```
+
+然后手动配置环境变量（`~/.bashrc`）：
+
+```bash
+export ANDROID_HOME=$HOME/android-sdk
+export ANDROID_SDK_ROOT=$ANDROID_HOME
+export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
+export PATH=$PATH:$ANDROID_HOME/platform-tools
+export PATH=$PATH:$ANDROID_HOME/cmake/3.31.6/bin
+export PATH=$PATH:$ANDROID_HOME/ndk/30.0.16248370
+```
+
+## 目录结构
+
+```
+~/android-sdk/
+├── build-tools/
+│   ├── 35.0.1/
+│   ├── 36.1.0/
+│   └── 37.0.0/
+├── cmake/
+│   ├── 3.22.1/
+│   └── 3.31.6/
+├── cmdline-tools/
+│   └── latest/
+│       ├── bin/
+│       └── lib/
+├── licenses/
+├── ndk/
+│   ├── 27.0.12077973/
+│   ├── 28.0.13004108/
+│   ├── 29.0.14206865/
+│   └── 30.0.16248370/
+├── platform-tools/
+└── platforms/
+    ├── android-34/
+    ├── android-35/
+    └── android-36/
+```
+
+## 版本切换
+
+### JDK
+
+```bash
+jdk17          # 切换到 OpenJDK 17
+jdk21          # 切换到 OpenJDK 21（默认）
+java -version  # 确认当前版本
+```
+
+> JDK 实际路径：`$PREFIX/lib/jvm/java-17-openjdk`、`$PREFIX/lib/jvm/java-21-openjdk`
+
+### NDK
+
+```bash
+export PATH=$ANDROID_HOME/ndk/27.0.12077973:$PATH
+export PATH=$ANDROID_HOME/ndk/28.0.13004108:$PATH
+export PATH=$ANDROID_HOME/ndk/29.0.14206865:$PATH
+export PATH=$ANDROID_HOME/ndk/30.0.16248370:$PATH
+```
+
+### CMake
+
+```bash
+export PATH=$ANDROID_HOME/cmake/3.22.1/bin:$PATH
+export PATH=$ANDROID_HOME/cmake/3.31.6/bin:$PATH
+```
+
+## Gradle 配置
+
+安装脚本已自动写入 `~/.gradle/gradle.properties`：
+
+```properties
+android.aapt2FromMavenOverride=/data/data/com.termux/files/home/android-sdk/build-tools/37.0.0/aapt2
+```
+
+这解决了 Termux 下 Gradle 构建时 aapt2 架构不匹配的问题（避免使用 Maven 下载的 x86_64 版本）。
+
+如需手动配置：
+
+```bash
+mkdir -p ~/.gradle
+echo "android.aapt2FromMavenOverride=$HOME/android-sdk/build-tools/37.0.0/aapt2" >> ~/.gradle/gradle.properties
+```
+
+## 校验
+
+每个 Release 附带 `.sha256` 校验文件：
+
+```bash
+sha256sum -c android-sdk-termux.tar.zst.sha256
+```
+
+## 构建
+
+本仓库通过 GitHub Actions 自动构建，工作流文件：`.github/workflows/packageTermuxAndroidSdk.yml`
+
+触发方式：仓库页面 → **Actions** → **Repack SDK + NDK + CMake** → **Run workflow**
+
+构建流程：
+
+1. 下载 SDK / NDK（r27-r30）/ CMake（3.22.1、3.31.6）预编译包
+2. 用内置 `sdkmanager` 安装 platforms 34/35/36
+3. 修复 `cmdline-tools` 目录结构（包裹 `latest/`）
+4. 重组为标准 Android SDK 目录结构
+5. 用 `zstd -19 -T0` 多线程压缩打包
+6. 发布到固定 tag `android-sdk-termux`（每次覆盖更新）
+
+## 压缩格式
+
+采用 **zstd**（Zstandard）压缩：
+
+- 压缩等级：`-19`（高压缩率）
+- 多线程：`-T0`（自动用满 CPU 核心）
+- 相比 xz：压缩快 5-10 倍，解压快 5-10 倍，体积略大 5-8%
+
+解压需要 zstd：
+
+```bash
+pkg install zstd
+tar --zstd -xf android-sdk-termux.tar.zst
+```
+
+## License
+
+各组件遵循各自的原始 License：
+
+- Android SDK / NDK / Platforms：[Android SDK License](https://developer.android.com/studio/terms)
+- CMake：[BSD-3-Clause](https://cmake.org/licensing/)
+
+## 致谢
+
+- [HomuHomu833](https://github.com/HomuHomu833) — 提供 aarch64-linux-android 交叉编译的各组件预编译包
